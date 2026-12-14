@@ -10,7 +10,6 @@ use crate::{
         generic::{
             default_gpu::check_default_drm_class,
             udev::{sysfs_get_device_drm, wait_for_drm},
-            vulkan::Vulkan,
         },
         models::{AdditionalProperty, GpuDevice, GpuType, GpuVendor},
         vendor_specific::{
@@ -26,14 +25,11 @@ use crate::{
     pci::models::PciDevice,
 };
 
-pub struct GpuEnumerator {
-    vulkan: Vulkan,
-}
+pub struct GpuEnumerator;
 
 impl GpuEnumerator {
     pub fn build() -> Self {
-        let vulkan = Vulkan::build();
-        Self { vulkan }
+        Self
     }
     /// Enumerate the GPUS on the host system
     pub fn enumerate(&self, pci_list: &BTreeMap<String, PciDevice>) -> BTreeMap<usize, GpuDevice> {
@@ -121,43 +117,7 @@ impl GpuEnumerator {
         // Wait for DRM to be ready, each attempt take 250ms
         let _ = wait_for_drm(pci_id, 15);
 
-        // Check if the gpu info can be fetched using vulkan, if so use vulkan to build the GPU
-        if self.vulkan.vulkan_compatible(pci_id) {
-            let gpu_type = self.vulkan.get_gpu_type(pci_id);
-            let gpu_name = self.vulkan.get_gpu_name(pci_id);
-
-            let mut prop: HashMap<String, AdditionalProperty> = HashMap::default();
-
-            if device.driver().as_ref().is_some_and(|d| d == "nvidia")
-                && let Some(minor) = nvidia_get_device_minor(device.pci_address())
-            {
-                prop.insert(
-                    "nvidia_minor".into(),
-                    AdditionalProperty::NvidiaMinor(minor),
-                );
-            };
-
-            if let (Some(card), Some(render)) = (
-                self.vulkan.get_gpu_card(pci_id),
-                self.vulkan.get_gpu_render(pci_id),
-            ) {
-                let gpu_device = GpuDevice::new(
-                    gpu_name,
-                    device.clone(),
-                    render as u32,
-                    card as u32,
-                    None,
-                    gpu_vendor,
-                    prop,
-                    gpu_type,
-                );
-                info!("[GPU] {}: Used Vulkan to build", gpu_device.name());
-                debug!("{:?}", gpu_device);
-                return Ok(gpu_device);
-            }
-        }
-
-        // else, fallback to sysfs GPU building
+        // Build GPU using vendor-specific backends and sysfs
 
         // For now only support the popular GPU vendors, more can be added inthe future
         match gpu_vendor {

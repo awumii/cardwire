@@ -2,4 +2,3 @@
 pub mod default_gpu;
 pub mod display;
 pub mod udev;
-pub mod vulkan;
